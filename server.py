@@ -95,6 +95,14 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "api_key 方式でのヘッダ名（例: X-API-Key）",
                     },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["per_endpoint", "bundled"],
+                        "description": (
+                            "生成方式。per_endpoint=1エンドポイント1tool（既定）、"
+                            "bundled=複数を1業務toolに束ねる（オーケストレーションはLLM補完）"
+                        ),
+                    },
                 },
                 "required": [
                     "skill_name",
