@@ -1,0 +1,139 @@
+"""{{ skill_name }} MCP server (自動生成・bundled モード).
+
+{{ description }}
+
+複数のエンドポイントを 1 つの業務ツールに束ねた MCP サーバーです。
+オーケストレーション（呼び出し順・条件分岐）は {{ "LLM が生成" if used_llm else "既定の順次呼び出し" }}です。
+認証情報は環境変数 {{ auth_env_var }} から読み込みます。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+{% if auth_type != "none" %}
+import os
+{% endif %}
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import TextContent, Tool
+
+BASE_URL = "{{ base_url }}"
+{% if auth_type != "none" %}
+AUTH_ENV_VAR = "{{ auth_env_var }}"
+{% endif %}
+_TIMEOUT = 30.0
+_TOOL_NAME = "{{ tool_name }}"
+
+app: Server = Server("{{ skill_name }}")
+
+
+def _auth_headers() -> dict[str, str]:
+    """環境変数から認証ヘッダを構築する。"""
+{% if auth_type == "bearer" %}
+    token = os.environ.get(AUTH_ENV_VAR)
+    if not token:
+        raise RuntimeError(f"環境変数 {AUTH_ENV_VAR} が未設定です")
+    return {"Authorization": f"Bearer {token}"}
+{% elif auth_type == "api_key" %}
+    key = os.environ.get(AUTH_ENV_VAR)
+    if not key:
+        raise RuntimeError(f"環境変数 {AUTH_ENV_VAR} が未設定です")
+    return {"{{ auth_header_name }}": key}
+{% else %}
+    return {}
+{% endif %}
+
+@app.list_tools()
+async def list_tools() -> list[Tool]:
+    """この業務ツール 1 件を公開する。"""
+    return [
+        Tool(
+            name=_TOOL_NAME,
+            description={{ description | tojson }},
+            inputSchema={{ input_schema | tojson }},
+        ),
+    ]
+
+
+async def _request(
+    method: str,
+    path: str,
+    *,
+    path_params: dict[str, Any],
+    query: dict[str, Any],
+    body: Any | None,
+) -> str:
+    """API へ HTTP リクエストを送り、レスポンス本文を文字列で返す。"""
+    for name, value in path_params.items():
+        path = path.replace("{" + name + "}", quote(str(value), safe=""))
+    url = BASE_URL.rstrip("/") + path
+    params = {k: v for k, v in query.items() if v is not None}
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            response = await client.request(
+                method,
+                url,
+                params=params,
+                json=body,
+                headers=_auth_headers(),
+            )
+            response.raise_for_status()
+            return response.text
+    except httpx.HTTPStatusError as exc:
+        return f"APIエラー（{exc.response.status_code}）: {exc.response.text}"
+    except httpx.HTTPError as exc:
+        return f"通信エラー: {exc}"
+
+
+# --- 各エンドポイントを呼び出すヘルパー（オーケストレーションから利用） ---
+{% for t in tools %}
+
+async def _call_{{ t.name }}(args: dict[str, Any]) -> str:
+    """{{ t.description }}"""
+    return await _request(
+        "{{ t.method }}",
+        "{{ t.path }}",
+        path_params={ {% for p in t.path_params %}"{{ p }}": args.get("{{ p }}"){{ ", " if not loop.last }}{% endfor %} },
+        query={ {% for p in t.query_params %}"{{ p }}": args.get("{{ p }}"){{ ", " if not loop.last }}{% endfor %} },
+        body={% if t.has_body %}args.get("body"){% else %}None{% endif %},
+    )
+{% endfor %}
+
+
+@app.call_tool()
+async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+    """束ねた業務ロジックを実行する。"""
+    if name != _TOOL_NAME:
+        raise ValueError(f"未知のtool: {name}")
+    args = arguments or {}
+{% if orchestration_body %}
+    # --- LLM 生成オーケストレーション（`result` に最終出力をセットする） ---
+{{ orchestration_body }}
+{% else %}
+    # 既定のオーケストレーション: 各エンドポイントを順次呼び出し結果を集約する。
+    # 業務ロジックに合わせて編集するか、MCP_GENERATOR_USE_LLM=1 で再生成してください。
+    results: dict[str, str] = {}
+{% for t in tools %}
+    results["{{ t.name }}"] = await _call_{{ t.name }}(args)
+{% endfor %}
+    result = json.dumps(results, ensure_ascii=False)
+{% endif %}
+    return [TextContent(type="text", text=result)]
+
+
+async def _run() -> None:
+    async with stdio_server() as (read_stream, write_stream):
+        await app.run(read_stream, write_stream, app.create_initialization_options())
+
+
+def main() -> None:
+    asyncio.run(_run())
+
+
+if __name__ == "__main__":
+    main()

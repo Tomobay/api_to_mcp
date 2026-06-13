@@ -48,11 +48,17 @@ def build_skill_dict(arguments: dict[str, Any]) -> dict[str, Any]:
         arguments["purpose"], fallback=arguments["purpose"]
     )
 
+    # 生成モード（既定: 1 エンドポイント = 1 tool）
+    mode = arguments.get("mode", "per_endpoint")
+    if mode not in ("per_endpoint", "bundled"):
+        raise ValueError(f"mode は per_endpoint / bundled のいずれかです: {mode!r}")
+
     return {
         "name": sanitize_skill_name(arguments["skill_name"]),
         "description": description,
         "base_url": arguments.get("base_url", ""),
         "auth": auth,
+        "mode": mode,
         "inputs": arguments["inputs"],
         "outputs": arguments["outputs"],
         "error_handling": arguments["error_handling"],
