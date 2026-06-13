@@ -37,5 +37,8 @@ jobs:
       - name: Ruff (lint)
         run: uv run ruff check .
 
+      - name: Bandit (security)
+        run: uv run bandit -c pyproject.toml -r tools server.py
+
       - name: Pytest
         run: uv run pytest -q
