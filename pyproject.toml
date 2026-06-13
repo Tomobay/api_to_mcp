@@ -1,0 +1,26 @@
+[project]
+name = "mcp-generator"
+version = "0.1.0"
+description = "OpenAPI仕様からSkill定義とMCPサーバーコードを生成するMCPツール"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0",
+    "httpx>=0.27.0",
+    "pyyaml>=6.0.2",
+    "jinja2>=3.1.4",
+    "anthropic>=0.40.0",
+    "python-dotenv>=1.0.1",
+    "jsonref>=1.1.0",
+    "openapi-spec-validator>=0.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
