@@ -54,3 +54,6 @@ htmlcov/
 # Claude / project local
 .claude/
 PLAN.md
+
+# Serena local tooling
+.serena/
